@@ -223,6 +223,17 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         return (data_level0_memory_ + internal_id * size_data_per_element_ + offsetData_);
     }
 
+#ifdef USE_SSE
+    // Prefetch the cache lines of a stored vector after its first one
+    // (callers prefetch the first line themselves).
+    inline void prefetchDataTail(tableint internal_id) const {
+        const char *p = getDataByInternalId(internal_id);
+        const char *end = p + data_size_;
+        for (p = (const char *) (((uintptr_t) p | 63) + 1); p < end; p += 64)
+            _mm_prefetch(p, _MM_HINT_T0);
+    }
+#endif
+
 
     int getRandomLevel(double reverse_size) {
         std::uniform_real_distribution<double> distribution(0.0, 1.0);
@@ -299,6 +310,8 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
 #if HNSWLIB_USE_PREFETCH
                 _mm_prefetch((char *) (visited_array + *(datal + j + 1)), _MM_HINT_T0);
                 _mm_prefetch(getDataByInternalId(*(datal + j + 1)), _MM_HINT_T0);
+                if (j + 1 < size)
+                    prefetchDataTail(*(datal + j + 1));
 #endif
 #endif
                 if (visited_array[candidate_id] == visited_array_tag) continue;
@@ -410,6 +423,8 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
                 _mm_prefetch((char *) (visited_array + *(data + j + 1)), _MM_HINT_T0);
                 _mm_prefetch(data_level0_memory_ + (*(data + j + 1)) * size_data_per_element_ + offsetData_,
                                 _MM_HINT_T0);  ////////////
+                if (j < size)
+                    prefetchDataTail(*(data + j + 1));
 #endif
 #endif
                 if (!(visited_array[candidate_id] == visited_array_tag)) {
