@@ -623,7 +623,11 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
                     dist_t d_max = fstdistfunc_(getDataByInternalId(cur_c), getDataByInternalId(selectedNeighbors[idx]),
                                                 dist_func_param_);
                     // Heuristic:
-                    std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> candidates;
+                    // Reserve room for the full list plus the new element so the heap does not regrow.
+                    std::vector<std::pair<dist_t, tableint>> candidates_storage;
+                    candidates_storage.reserve(sz_link_list_other + 1);
+                    std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> candidates(
+                            CompareByFirst(), std::move(candidates_storage));
                     candidates.emplace(d_max, cur_c);
 
                     for (size_t j = 0; j < sz_link_list_other; j++) {
