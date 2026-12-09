@@ -191,12 +191,63 @@ L2SqrSIMD4Ext(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
     return TmpRes[0] + TmpRes[1] + TmpRes[2] + TmpRes[3];
 }
 
+#if defined(HNSWLIB_AVX_FUNCS)
+// For dim % 4 == 0 but not % 16 (e.g. 200): 256-bit body, 128-bit remainder.
+HNSWLIB_TARGET_AVX
+static float
+L2SqrSIMD4ExtAVX(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
+    float PORTABLE_ALIGN32 TmpRes[8];
+    float *pVect1 = (float *) pVect1v;
+    float *pVect2 = (float *) pVect2v;
+    size_t qty = *((size_t *) qty_ptr);
+
+    const float *pEnd16 = pVect1 + (qty >> 4 << 4);
+    const float *pEnd4 = pVect1 + (qty >> 2 << 2);
+
+    __m256 diff, v1, v2;
+    __m256 sum0 = _mm256_set1_ps(0);
+    __m256 sum1 = _mm256_set1_ps(0);
+
+    while (pVect1 < pEnd16) {
+        v1 = _mm256_loadu_ps(pVect1);
+        pVect1 += 8;
+        v2 = _mm256_loadu_ps(pVect2);
+        pVect2 += 8;
+        diff = _mm256_sub_ps(v1, v2);
+        sum0 = _mm256_add_ps(sum0, _mm256_mul_ps(diff, diff));
+
+        v1 = _mm256_loadu_ps(pVect1);
+        pVect1 += 8;
+        v2 = _mm256_loadu_ps(pVect2);
+        pVect2 += 8;
+        diff = _mm256_sub_ps(v1, v2);
+        sum1 = _mm256_add_ps(sum1, _mm256_mul_ps(diff, diff));
+    }
+
+    __m256 sum8 = _mm256_add_ps(sum0, sum1);
+    __m128 sum = _mm_add_ps(_mm256_castps256_ps128(sum8), _mm256_extractf128_ps(sum8, 1));
+
+    while (pVect1 < pEnd4) {
+        __m128 a = _mm_loadu_ps(pVect1);
+        pVect1 += 4;
+        __m128 b = _mm_loadu_ps(pVect2);
+        pVect2 += 4;
+        __m128 d = _mm_sub_ps(a, b);
+        sum = _mm_add_ps(sum, _mm_mul_ps(d, d));
+    }
+    _mm_store_ps(TmpRes, sum);
+    return TmpRes[0] + TmpRes[1] + TmpRes[2] + TmpRes[3];
+}
+#endif
+
+static DISTFUNC<float> L2SqrSIMD4ExtWide = L2SqrSIMD4Ext;
+
 static float
 L2SqrSIMD4ExtResiduals(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
     size_t qty = *((size_t *) qty_ptr);
     size_t qty4 = qty >> 2 << 2;
 
-    float res = L2SqrSIMD4Ext(pVect1v, pVect2v, &qty4);
+    float res = L2SqrSIMD4ExtWide(pVect1v, pVect2v, &qty4);
     size_t qty_left = qty - qty4;
 
     float *pVect1 = (float *) pVect1v + qty4;
@@ -210,6 +261,9 @@ L2SqrSIMD4ExtResiduals(const void *pVect1v, const void *pVect2v, const void *qty
 inline void select_l2_wide_kernel() {
 #if defined(USE_SSE)
     const SimdKind kind = simd_kind();
+#if defined(HNSWLIB_AVX_FUNCS)
+    L2SqrSIMD4ExtWide = (kind == SIMD_AVX || kind == SIMD_AVX512) ? L2SqrSIMD4ExtAVX : L2SqrSIMD4Ext;
+#endif
 #if defined(HNSWLIB_AVX512_FUNCS)
     if (kind == SIMD_AVX512) {
         L2SqrSIMD16Ext = L2SqrSIMD16ExtAVX512;
@@ -239,7 +293,7 @@ class L2Space : public SpaceInterface<float> {
         if (dim % 16 == 0)
             fstdistfunc_ = L2SqrSIMD16Ext;
         else if (dim % 4 == 0)
-            fstdistfunc_ = L2SqrSIMD4Ext;
+            fstdistfunc_ = L2SqrSIMD4ExtWide;
         else if (dim > 16)
             fstdistfunc_ = L2SqrSIMD16ExtResiduals;
         else if (dim > 4)
