@@ -320,7 +320,11 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
                     candidateSet.emplace(-dist1, candidate_id);
 #ifdef USE_SSE
 #if HNSWLIB_USE_PREFETCH
-                    _mm_prefetch(getDataByInternalId(candidateSet.top().second), _MM_HINT_T0);
+                    // The next expansion reads the link list of the closest candidate, not its vector.
+                    if (layer == 0)
+                        prefetchLinkList0(candidateSet.top().second);
+                    else
+                        _mm_prefetch((char *) get_linklist(candidateSet.top().second, layer), _MM_HINT_T0);
 #endif
 #endif
 
