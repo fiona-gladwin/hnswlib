@@ -223,6 +223,16 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         return (data_level0_memory_ + internal_id * size_data_per_element_ + offsetData_);
     }
 
+#ifdef USE_SSE
+    // Prefetch every cache line of the level 0 link list of an element.
+    inline void prefetchLinkList0(tableint internal_id) const {
+        const char *p = (const char *) get_linklist0(internal_id);
+        const char *end = p + size_links_level0_;
+        for (p = (const char *) ((uintptr_t) p & ~(uintptr_t) 63); p < end; p += 64)
+            _mm_prefetch(p, _MM_HINT_T0);
+    }
+#endif
+
 
     int getRandomLevel(double reverse_size) {
         std::uniform_real_distribution<double> distribution(0.0, 1.0);
@@ -429,9 +439,7 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
                         candidate_set.emplace(-dist, candidate_id);
 #ifdef USE_SSE
 #if HNSWLIB_USE_PREFETCH
-                        _mm_prefetch(data_level0_memory_ + candidate_set.top().second * size_data_per_element_ +
-                                        offsetLevel0_,  ///////////
-                                        _MM_HINT_T0);  ////////////////////////
+                        prefetchLinkList0(candidate_set.top().second);
 #endif
 #endif
 
