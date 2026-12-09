@@ -57,6 +57,13 @@ L2SqrSIMD16ExtAVX512(const void *pVect1v, const void *pVect2v, const void *qty_p
 
 #if defined(HNSWLIB_AVX_FUNCS)
 
+// sum + d * d; fused when the build targets FMA (MSVC implies it with /arch:AVX2).
+#if defined(__FMA__) || (defined(_MSC_VER) && defined(__AVX2__))
+#define HNSWLIB_L2_ACC256(sum, d) _mm256_fmadd_ps(d, d, sum)
+#else
+#define HNSWLIB_L2_ACC256(sum, d) _mm256_add_ps(sum, _mm256_mul_ps(d, d))
+#endif
+
 // Favor using AVX if available.
 HNSWLIB_TARGET_AVX
 static float
@@ -80,14 +87,14 @@ L2SqrSIMD16ExtAVX(const void *pVect1v, const void *pVect2v, const void *qty_ptr)
         v2 = _mm256_loadu_ps(pVect2);
         pVect2 += 8;
         diff = _mm256_sub_ps(v1, v2);
-        sum0 = _mm256_add_ps(sum0, _mm256_mul_ps(diff, diff));
+        sum0 = HNSWLIB_L2_ACC256(sum0, diff);
 
         v1 = _mm256_loadu_ps(pVect1);
         pVect1 += 8;
         v2 = _mm256_loadu_ps(pVect2);
         pVect2 += 8;
         diff = _mm256_sub_ps(v1, v2);
-        sum1 = _mm256_add_ps(sum1, _mm256_mul_ps(diff, diff));
+        sum1 = HNSWLIB_L2_ACC256(sum1, diff);
     }
 
     __m256 sum = _mm256_add_ps(sum0, sum1);
@@ -217,14 +224,14 @@ L2SqrSIMD4ExtAVX(const void *pVect1v, const void *pVect2v, const void *qty_ptr) 
         v2 = _mm256_loadu_ps(pVect2);
         pVect2 += 8;
         diff = _mm256_sub_ps(v1, v2);
-        sum0 = _mm256_add_ps(sum0, _mm256_mul_ps(diff, diff));
+        sum0 = HNSWLIB_L2_ACC256(sum0, diff);
 
         v1 = _mm256_loadu_ps(pVect1);
         pVect1 += 8;
         v2 = _mm256_loadu_ps(pVect2);
         pVect2 += 8;
         diff = _mm256_sub_ps(v1, v2);
-        sum1 = _mm256_add_ps(sum1, _mm256_mul_ps(diff, diff));
+        sum1 = HNSWLIB_L2_ACC256(sum1, diff);
     }
 
     __m256 sum8 = _mm256_add_ps(sum0, sum1);
