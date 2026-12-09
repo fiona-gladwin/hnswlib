@@ -658,6 +658,13 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
                     data[sz_link_list_other] = cur_c;
                     setListCount(ll_other, sz_link_list_other + 1);
                 } else {
+#ifdef USE_SSE
+#if HNSWLIB_USE_PREFETCH
+                    // every neighbour's distance is computed below, request them all now
+                    for (size_t j = 0; j < sz_link_list_other; j++)
+                        _mm_prefetch(getDataByInternalId(data[j]), _MM_HINT_T0);
+#endif
+#endif
                     // finding the "weakest" element to replace it with the new one
                     dist_t d_max = fstdistfunc_(getDataByInternalId(cur_c), getDataByInternalId(selectedNeighbors[idx]),
                                                 dist_func_param_);
