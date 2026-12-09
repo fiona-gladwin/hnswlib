@@ -235,6 +235,16 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
 #endif
 
 
+    // Upper-layer greedy hops compute the distance to every neighbour,
+    // so request all of their vectors up front.
+    inline void prefetchNeighbourData(const tableint *datal, int size) const {
+#if defined(USE_SSE) && HNSWLIB_USE_PREFETCH
+        for (int i = 0; i < size; i++)
+            _mm_prefetch(getDataByInternalId(datal[i]), _MM_HINT_T0);
+#endif
+    }
+
+
     int getRandomLevel(double reverse_size) {
         std::uniform_real_distribution<double> distribution(0.0, 1.0);
         double r = -log(distribution(level_generator_)) * reverse_size;
@@ -1374,6 +1384,7 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
                         int size = getListCount(data);
 
                         tableint *datal = (tableint *) (data + 1);
+                        prefetchNeighbourData(datal, size);
                         for (int i = 0; i < size; i++) {
                             tableint cand = datal[i];
                             if (cand < 0 || cand > max_elements_)
@@ -1448,6 +1459,7 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
                 metric_distance_computations+=size;
 
                 tableint *datal = (tableint *) (data + 1);
+                prefetchNeighbourData(datal, size);
                 for (int i = 0; i < size; i++) {
                     tableint cand = datal[i];
                     if (cand < 0 || cand > max_elements_)
@@ -1521,6 +1533,7 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
                 metric_distance_computations+=size;
 
                 tableint *datal = (tableint *) (data + 1);
+                prefetchNeighbourData(datal, size);
                 for (int i = 0; i < size; i++) {
                     tableint cand = datal[i];
                     if (cand < 0 || cand > max_elements_)
