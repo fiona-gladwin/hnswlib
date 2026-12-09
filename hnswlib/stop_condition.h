@@ -30,7 +30,7 @@ class MultiVectorL2Space : public BaseMultiVectorSpace<DOCIDTYPE> {
         if (dim % 16 == 0)
             fstdistfunc_ = L2SqrSIMD16Ext;
         else if (dim % 4 == 0)
-            fstdistfunc_ = L2SqrSIMD4Ext;
+            fstdistfunc_ = L2SqrSIMD4ExtWide;
         else if (dim > 16)
             fstdistfunc_ = L2SqrSIMD16ExtResiduals;
         else if (dim > 4)
