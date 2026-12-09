@@ -64,40 +64,54 @@ L2SqrSIMD16ExtAVX512(const void *pVect1v, const void *pVect2v, const void *qty_p
 #define HNSWLIB_L2_ACC256(sum, d) _mm256_add_ps(sum, _mm256_mul_ps(d, d))
 #endif
 
+// Squared differences over the first qty16 * 16 floats, as eight partial sums.
+// Four independent accumulators so each add does not wait on the previous one.
+// Advances both pointers past the processed part.
+HNSWLIB_TARGET_AVX
+static inline __m256
+L2SqrAVXBody(const float *&pVect1, const float *&pVect2, size_t qty16) {
+    const float *pEnd32 = pVect1 + (qty16 >> 1 << 5);
+    const float *pEnd16 = pVect1 + (qty16 << 4);
+
+    __m256 diff;
+    __m256 sum0 = _mm256_set1_ps(0);
+    __m256 sum1 = _mm256_set1_ps(0);
+    __m256 sum2 = _mm256_set1_ps(0);
+    __m256 sum3 = _mm256_set1_ps(0);
+
+    while (pVect1 < pEnd32) {
+        diff = _mm256_sub_ps(_mm256_loadu_ps(pVect1), _mm256_loadu_ps(pVect2));
+        sum0 = HNSWLIB_L2_ACC256(sum0, diff);
+        diff = _mm256_sub_ps(_mm256_loadu_ps(pVect1 + 8), _mm256_loadu_ps(pVect2 + 8));
+        sum1 = HNSWLIB_L2_ACC256(sum1, diff);
+        diff = _mm256_sub_ps(_mm256_loadu_ps(pVect1 + 16), _mm256_loadu_ps(pVect2 + 16));
+        sum2 = HNSWLIB_L2_ACC256(sum2, diff);
+        diff = _mm256_sub_ps(_mm256_loadu_ps(pVect1 + 24), _mm256_loadu_ps(pVect2 + 24));
+        sum3 = HNSWLIB_L2_ACC256(sum3, diff);
+        pVect1 += 32;
+        pVect2 += 32;
+    }
+    if (pVect1 < pEnd16) {
+        diff = _mm256_sub_ps(_mm256_loadu_ps(pVect1), _mm256_loadu_ps(pVect2));
+        sum0 = HNSWLIB_L2_ACC256(sum0, diff);
+        diff = _mm256_sub_ps(_mm256_loadu_ps(pVect1 + 8), _mm256_loadu_ps(pVect2 + 8));
+        sum1 = HNSWLIB_L2_ACC256(sum1, diff);
+        pVect1 += 16;
+        pVect2 += 16;
+    }
+    return _mm256_add_ps(_mm256_add_ps(sum0, sum1), _mm256_add_ps(sum2, sum3));
+}
+
 // Favor using AVX if available.
 HNSWLIB_TARGET_AVX
 static float
 L2SqrSIMD16ExtAVX(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
-    float *pVect1 = (float *) pVect1v;
-    float *pVect2 = (float *) pVect2v;
+    const float *pVect1 = (const float *) pVect1v;
+    const float *pVect2 = (const float *) pVect2v;
     size_t qty = *((size_t *) qty_ptr);
     float PORTABLE_ALIGN32 TmpRes[8];
-    size_t qty16 = qty >> 4;
 
-    const float *pEnd1 = pVect1 + (qty16 << 4);
-
-    __m256 diff, v1, v2;
-    // Two independent accumulators so consecutive adds do not wait on each other.
-    __m256 sum0 = _mm256_set1_ps(0);
-    __m256 sum1 = _mm256_set1_ps(0);
-
-    while (pVect1 < pEnd1) {
-        v1 = _mm256_loadu_ps(pVect1);
-        pVect1 += 8;
-        v2 = _mm256_loadu_ps(pVect2);
-        pVect2 += 8;
-        diff = _mm256_sub_ps(v1, v2);
-        sum0 = HNSWLIB_L2_ACC256(sum0, diff);
-
-        v1 = _mm256_loadu_ps(pVect1);
-        pVect1 += 8;
-        v2 = _mm256_loadu_ps(pVect2);
-        pVect2 += 8;
-        diff = _mm256_sub_ps(v1, v2);
-        sum1 = HNSWLIB_L2_ACC256(sum1, diff);
-    }
-
-    __m256 sum = _mm256_add_ps(sum0, sum1);
+    __m256 sum = L2SqrAVXBody(pVect1, pVect2, qty >> 4);
     _mm256_store_ps(TmpRes, sum);
     return TmpRes[0] + TmpRes[1] + TmpRes[2] + TmpRes[3] + TmpRes[4] + TmpRes[5] + TmpRes[6] + TmpRes[7];
 }
@@ -207,34 +221,13 @@ HNSWLIB_TARGET_AVX
 static float
 L2SqrSIMD4ExtAVX(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
     float PORTABLE_ALIGN32 TmpRes[8];
-    float *pVect1 = (float *) pVect1v;
-    float *pVect2 = (float *) pVect2v;
+    const float *pVect1 = (const float *) pVect1v;
+    const float *pVect2 = (const float *) pVect2v;
     size_t qty = *((size_t *) qty_ptr);
 
-    const float *pEnd16 = pVect1 + (qty >> 4 << 4);
     const float *pEnd4 = pVect1 + (qty >> 2 << 2);
 
-    __m256 diff, v1, v2;
-    __m256 sum0 = _mm256_set1_ps(0);
-    __m256 sum1 = _mm256_set1_ps(0);
-
-    while (pVect1 < pEnd16) {
-        v1 = _mm256_loadu_ps(pVect1);
-        pVect1 += 8;
-        v2 = _mm256_loadu_ps(pVect2);
-        pVect2 += 8;
-        diff = _mm256_sub_ps(v1, v2);
-        sum0 = HNSWLIB_L2_ACC256(sum0, diff);
-
-        v1 = _mm256_loadu_ps(pVect1);
-        pVect1 += 8;
-        v2 = _mm256_loadu_ps(pVect2);
-        pVect2 += 8;
-        diff = _mm256_sub_ps(v1, v2);
-        sum1 = HNSWLIB_L2_ACC256(sum1, diff);
-    }
-
-    __m256 sum8 = _mm256_add_ps(sum0, sum1);
+    __m256 sum8 = L2SqrAVXBody(pVect1, pVect2, qty >> 4);
     __m128 sum = _mm_add_ps(_mm256_castps256_ps128(sum8), _mm256_extractf128_ps(sum8, 1));
 
     while (pVect1 < pEnd4) {
