@@ -355,6 +355,38 @@ static int L2SqrI(const void* __restrict pVect1, const void* __restrict pVect2, 
     return (res);
 }
 
+#if defined(USE_SSE) && !defined(__AVX2__)
+// Byte vectors, 16 per step with 16-bit multiply-adds. AVX2 builds keep the
+// scalar loops above, which the compiler already vectorizes with 256-bit ones.
+static int
+L2SqrISSE(const void *__restrict pVect1, const void *__restrict pVect2, const void *__restrict qty_ptr) {
+    size_t qty = *((size_t *) qty_ptr);
+    const unsigned char *a = (const unsigned char *) pVect1;
+    const unsigned char *b = (const unsigned char *) pVect2;
+    const unsigned char *pEnd16 = a + (qty >> 4 << 4);
+
+    const __m128i zero = _mm_setzero_si128();
+    __m128i sum0 = _mm_setzero_si128();
+    __m128i sum1 = _mm_setzero_si128();
+    while (a < pEnd16) {
+        __m128i va = _mm_loadu_si128((const __m128i *) a);
+        __m128i vb = _mm_loadu_si128((const __m128i *) b);
+        __m128i dlo = _mm_sub_epi16(_mm_unpacklo_epi8(va, zero), _mm_unpacklo_epi8(vb, zero));
+        __m128i dhi = _mm_sub_epi16(_mm_unpackhi_epi8(va, zero), _mm_unpackhi_epi8(vb, zero));
+        sum0 = _mm_add_epi32(sum0, _mm_madd_epi16(dlo, dlo));
+        sum1 = _mm_add_epi32(sum1, _mm_madd_epi16(dhi, dhi));
+        a += 16;
+        b += 16;
+    }
+
+    __m128i sum = _mm_add_epi32(sum0, sum1);
+    sum = _mm_add_epi32(sum, _mm_shuffle_epi32(sum, _MM_SHUFFLE(1, 0, 3, 2)));
+    sum = _mm_add_epi32(sum, _mm_shuffle_epi32(sum, _MM_SHUFFLE(2, 3, 0, 1)));
+    size_t qty_left = qty & 15;
+    return _mm_cvtsi128_si32(sum) + L2SqrI(a, b, &qty_left);
+}
+#endif
+
 class L2SpaceI : public SpaceInterface<int> {
     DISTFUNC<int> fstdistfunc_;
     size_t data_size_;
@@ -367,6 +399,10 @@ class L2SpaceI : public SpaceInterface<int> {
         } else {
             fstdistfunc_ = L2SqrI;
         }
+#if defined(USE_SSE) && !defined(__AVX2__)
+        if (dim >= 16)
+            fstdistfunc_ = L2SqrISSE;
+#endif
         dim_ = dim;
         data_size_ = dim * sizeof(unsigned char);
     }
